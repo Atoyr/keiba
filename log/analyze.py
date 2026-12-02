@@ -14,9 +14,9 @@ if hasattr(sys.stdout, "reconfigure"):
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
-# 実施済みの最後の較正レビューの n（第1回 n=10・第2回 n=20〈実施時26〉・第3回 n=30〈実施時31・2026-10-13〉）。
+# 実施済みの最後の較正レビューの n（第1回 n=10・第2回 n=20〈実施時26〉・第3回 n=30〈実施時31・2026-10-13〉・第4回 n=40〈実施時46・2026-12-02〉）。
 # レビューを実施したらここを更新する（log/README.md 較正カウンタ節と同期）
-LAST_REVIEW_N = 30
+LAST_REVIEW_N = 40
 
 def load(name):
     path = os.path.join(BASE, name)
