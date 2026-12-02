@@ -7,6 +7,9 @@ tag_profile.py — predictions.csv の base_breakdown にプロファイル事�
 機械脚質＝『脚質認定ルール.md』§3 の機械認定区分と r_med・IQR（小数2位）／
 距離帯経験＝プロファイルの `当該距離帯経験=`（近5走に当該距離±200m の走があるか＝R38 の定義）／
 実距離経験＝近5走に当該レース距離ちょうどの走があるか（ロードマップ §10-3 B6。R38 の判定には使わない）。
+前走馬場差＝前走（5走距離帯= の先頭）の馬場と着順を、races.notes の `想定馬場=` の主シナリオ（先頭の馬場）と並べた記録専用タグ
+（仮説38・第4回較正レビュー 2026-12-02）。`前走馬場差=稍重→良:2着` ／ 同じ馬場なら `前走馬場差=同:良:2着` ／
+取れなければ `前走馬場差=取得失敗`。validate の事実照合（FACT_KEYS）には入れない。ベース点・印の判断には使わない。
 
 入力は `references/脚質認定_<日付>_<レース名>.md`（コミット済みの正本）だけで、`cache/` を読まない
 （クラウドには cache/ が引き継がれず、validate の事実照合が動かなくなるため）。
@@ -33,7 +36,9 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FACT_KEYS = ("機械脚質", "距離帯経験", "実距離経験")
 FAILED = "取得失敗"
 # 付け直しのときに既存タグを外す（` / キー=値` の単位。`当該距離帯経験=` は ` / ` の直後に来ないので巻き込まない）
-TAG_RE = re.compile(r"\s*/\s*(?:%s)=[^/\s]*" % "|".join(FACT_KEYS))
+TAG_RE = re.compile(r"\s*/\s*(?:%s)=[^/\s]*" % "|".join(FACT_KEYS + ("前走馬場差",)))
+GOINGS = ("不良", "稍重", "重", "良")
+ASSUMED_RE = re.compile(r"想定馬場=(不良|稍重|重|良)")
 
 HEAD_RE = re.compile(r"^#(\d{1,2})\s+(.+?)\s*(?:[（(][^）)]*[）)])?\s*｜4角r\s*\[[^\]]*\]\s*r_med=(\S+)\s+IQR=(\S+)")
 STYLE_RE = re.compile(r"機械=(未確定|逃げ|先行|差し|追込)")
@@ -67,7 +72,7 @@ def parse_profile(path):
         h = HEAD_RE.match(ln)
         if h:
             cur = {"name": h.group(2).strip(), "r_med": _num(h.group(3)), "iqr": _num(h.group(4)),
-                   "style": None, "dists": None, "dist_exp": None}
+                   "style": None, "dists": None, "dist_exp": None, "last_run": None}
             prof["horses"][h.group(1)] = cur
             continue
         if cur is None:
@@ -84,6 +89,9 @@ def parse_profile(path):
             if r:
                 cur["dists"] = [int(x.split(":")[0]) for x in r.group(1).split(";")
                                 if x.split(":")[0].isdigit()]
+                first = r.group(1).split(";")[0].split(":")
+                if len(first) >= 3 and first[1] in GOINGS:
+                    cur["last_run"] = (first[1], first[2])
         if cur["dist_exp"] is None:
             d = DIST_EXP_RE.search(ln)
             if d:
@@ -104,6 +112,14 @@ def facts_for(h, distance):
     else:
         out["実距離経験"] = "あり" if distance in h["dists"] else "なし"
     return out
+
+
+def going_diff(h, assumed):
+    """前走馬場差（記録専用・仮説38）。前走の馬場・着順と当日の想定馬場（主シナリオ）を並べる。"""
+    if h is None or not h.get("last_run") or not assumed:
+        return FAILED
+    g, place = h["last_run"]
+    return f"同:{g}:{place}" if g == assumed else f"{g}→{assumed}:{place}"
 
 
 def facts_str(f):
@@ -151,6 +167,8 @@ def main():
     if prof["distance"] and m and int(m.group(1)) != prof["distance"]:
         sys.exit(f"[ERROR] 距離が食い違う：races.csv course={race['course']} ／ プロファイル {prof['distance']}m（別レースの md を読んでいる）")
 
+    am = ASSUMED_RE.search(race.get("notes") or "")
+    assumed = am.group(1) if am else None
     pp = os.path.join(BASE, "log", "predictions.csv")
     raw = open(pp, encoding="utf-8", newline="").read()
     nl = "\r\n" if "\r\n" in raw else "\n"
@@ -166,12 +184,17 @@ def main():
             sys.exit(f"[ERROR] predictions.csv の {a.slug} 行を1行として読めない（列数 {len(vals)}≠{len(header)}）")
         rec = dict(zip(header, vals))
         f, why = expected_facts(prof, rec["horse_no"], rec["horse_name"])
-        rec["base_breakdown"] = TAG_RE.sub("", rec["base_breakdown"]) + " / " + facts_str(f)
+        h = prof["horses"].get(str(rec["horse_no"]).strip())
+        if h is not None and norm(h["name"]) != norm(rec["horse_name"]):
+            h = None
+        gd = going_diff(h, assumed)
+        rec["base_breakdown"] = (TAG_RE.sub("", rec["base_breakdown"]) + " / " + facts_str(f)
+                                 + f" / 前走馬場差={gd}")
         buf = io.StringIO()
         csv.writer(buf, lineterminator="").writerow([rec[k] for k in header])
         out.append(buf.getvalue())
         n += 1
-        print(f"#{rec['horse_no']:>2} {rec['horse_name']}: {facts_str(f)}" + (f"（{why}）" if why else ""))
+        print(f"#{rec['horse_no']:>2} {rec['horse_name']}: {facts_str(f)} / 前走馬場差={gd}" + (f"（{why}）" if why else ""))
     if n == 0:
         sys.exit(f"[ERROR] predictions.csv に {a.slug} の行が無い")
     if a.dry_run:
