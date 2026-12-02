@@ -1,0 +1,79 @@
+{
+  "week": "2026-W49",
+  "created": "2026-11-29",
+  "nodes": [
+    {
+      "id": "nakayama-turf3600-course",
+      "race": ["ステイヤーズステークス"],
+      "kinds": ["コース補正表", "血統D節", "騎手C節"],
+      "files": ["references/コース別_脚質枠_補正表.md", "references/血統データ_扱いルール.md", "references/騎手データ_扱いルール.md"],
+      "reserve": {"references/コース別_脚質枠_補正表.md": "㊳", "references/血統データ_扱いルール.md": "㉝"},
+      "depends_on": [],
+      "prompt": "#収録 中山芝3600 種別: コース補正表 / 血統D節 / 騎手C節\n※新規（course_audit=なし・D節/C節にも中山芝3600の節なし）。補正表は ㊳、血統D節は ㉝。施行は年1鞍（ステイヤーズS）のため母数不足を明記し、取れない項目は「取得失敗」とする。3000m級の騎手項は仮説40を参照。対象レース：ステイヤーズステークス（12/5）"
+    },
+    {
+      "id": "chukyo-dirt1800-course",
+      "race": ["チャンピオンズカップ"],
+      "kinds": ["コース補正表", "血統D節", "騎手C節"],
+      "files": ["references/コース別_脚質枠_補正表.md", "references/血統データ_扱いルール.md", "references/騎手データ_扱いルール.md"],
+      "reserve": {"references/コース別_脚質枠_補正表.md": "㊴", "references/血統データ_扱いルール.md": "㉞"},
+      "depends_on": ["nakayama-turf3600-course"],
+      "note": "本リポジトリ初のダートコース。騎手データ B-2（芝／ダートの軸が存在しない）を参照し、C節はダート成績として芝の節と混ぜない",
+      "prompt": "#収録 中京ダ1800 種別: コース補正表 / 血統D節 / 騎手C節\n※新規（course_audit=なし・D節/C節にも中京ダートの節なし）。補正表は ㊴、血統D節は ㉞。リポジトリ初のダートコース（騎手データ B-2 参照・芝の節と混ぜない）。対象レース：チャンピオンズカップ（12/6）"
+    },
+    {
+      "id": "stayers-s-race",
+      "race": ["ステイヤーズステークス"],
+      "kinds": ["レース別傾向", "配当レンジ"],
+      "files": ["references/レース別_過去傾向データ.md"],
+      "reserve": {"references/レース別_過去傾向データ.md": "㊼"},
+      "depends_on": ["nakayama-turf3600-course"],
+      "prompt": "#収録 ステイヤーズステークス 種別: レース別傾向 / 配当レンジ\n※新規（中山 芝3600m／3歳上G2・別定・12月上旬）。見出し番号は ㊼。JRA公式10年（2016〜2025）。同週の補正表㊳・血統D㉝・騎手C節（中山芝3600）を要約する。対象レース：ステイヤーズステークス（12/5）"
+    },
+    {
+      "id": "naruo-kinen-race",
+      "race": ["鳴尾記念"],
+      "kinds": ["レース別傾向", "配当レンジ"],
+      "files": ["references/レース別_過去傾向データ.md"],
+      "reserve": {"references/レース別_過去傾向データ.md": "㊽"},
+      "depends_on": ["stayers-s-race"],
+      "prompt": "#収録 鳴尾記念 種別: レース別傾向 / 配当レンジ\n※新規（阪神 芝1800m外／3歳上G3・別定・12月上旬）。見出し番号は ㊽。10年のうち施行時期（6月／12月）・場・距離の異なる年をJRA公式で確認し区別して記す。コース系は補正表㉔（L609）・血統D㉑（L808）・騎手C節（阪神芝1800m・L772）が既存。対象レース：鳴尾記念（12/5）"
+    },
+    {
+      "id": "champions-cup-race",
+      "race": ["チャンピオンズカップ"],
+      "kinds": ["レース別傾向", "配当レンジ"],
+      "files": ["references/レース別_過去傾向データ.md"],
+      "reserve": {"references/レース別_過去傾向データ.md": "㊾"},
+      "depends_on": ["chukyo-dirt1800-course", "naruo-kinen-race"],
+      "prompt": "#収録 チャンピオンズカップ 種別: レース別傾向 / 配当レンジ\n※新規（中京 ダ1800m／3歳上G1・定量・12月上旬）。見出し番号は ㊾。JRA公式10年（2016〜2025）。同週の補正表㊴・血統D㉞・騎手C節（中京ダ1800）を要約する。対象レース：チャンピオンズカップ（12/6）"
+    },
+    {
+      "id": "stayers-s-profile",
+      "race": ["ステイヤーズステークス"],
+      "kinds": ["出走馬プロファイル"],
+      "files": ["references/脚質認定_2026-12-05_ステイヤーズステークス.md"],
+      "depends_on": [],
+      "gate": "想定メンバー公開後（2026-11-29 時点で netkeiba の 12/5 レース一覧・出馬表は未公開。netkeiba ID 未確定）",
+      "prompt": "#収録 ステイヤーズステークス 種別: 出走馬プロファイル\n※全頭必須（『脚質認定ルール.md』§1・§1-b・§6）。netkeiba の 12/5 中山11R の race_id を出馬表で確認してから python3 tools/build_profile.py --netkeiba-id <12桁> --slug 2026_stayers_stakes --name ステイヤーズステークス（2026-12-05 土・中山芝3600m）。斤量区分（別定）を出馬表で確認する。netkeiba が失敗したら回避せず「取得失敗」で返す"
+    },
+    {
+      "id": "naruo-kinen-profile",
+      "race": ["鳴尾記念"],
+      "kinds": ["出走馬プロファイル"],
+      "files": ["references/脚質認定_2026-12-05_鳴尾記念.md"],
+      "depends_on": [],
+      "gate": "想定メンバー公開後（2026-11-29 時点で netkeiba の 12/5 レース一覧・出馬表は未公開。netkeiba ID 未確定）",
+      "prompt": "#収録 鳴尾記念 種別: 出走馬プロファイル\n※全頭必須（『脚質認定ルール.md』§1・§1-b・§6）。netkeiba の 12/5 阪神の鳴尾記念の race_id を出馬表で確認してから python3 tools/build_profile.py --netkeiba-id <12桁> --slug 2026_naruo_kinen --name 鳴尾記念（2026-12-05 土・阪神芝1800m外）。斤量区分（別定）を出馬表で確認する。netkeiba が失敗したら回避せず「取得失敗」で返す"
+    },
+    {
+      "id": "champions-cup-profile",
+      "race": ["チャンピオンズカップ"],
+      "kinds": ["出走馬プロファイル"],
+      "files": ["references/脚質認定_2026-12-06_チャンピオンズカップ.md"],
+      "depends_on": [],
+      "gate": "想定メンバー公開後（2026-11-29 netkeiba 出馬表で登録19頭・定量を確認済み。フルゲート超過なら除外対象を明記）",
+      "prompt": "#収録 チャンピオンズカップ 種別: 出走馬プロファイル\n※全頭必須（『脚質認定ルール.md』§1・§1-b・§6）。python3 tools/build_profile.py --netkeiba-id 202607040211 --slug 2026_champions_cup --name チャンピオンズカップ（4回中京2日目11R・2026-12-06 日・ダ1800m）。登録19頭がフルゲートを超えるなら登録全頭で作り、確定後に除外馬を注記する。リポジトリ初のダート重賞で、build_profile.py がダート走を扱えない項目は「取得失敗」と明記し推測で埋めない"
+    }
+  ]
+}
