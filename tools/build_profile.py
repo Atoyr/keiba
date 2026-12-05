@@ -101,6 +101,22 @@ def parse_header(html):
     return h
 
 
+def prev_weight_tag(h):
+    """前走の負担重量（R54・2026-12-05）。前走＝5走表示の先頭（取消・除外の走も含む直近の1走）。
+    海外・地方・障害の走は斤量の尺度が違うため `対象外:<種別>`。初出走は `なし`。取れなければ `取得失敗`。"""
+    runs = h.get("runs") or []
+    if not runs:
+        return "なし"
+    r = runs[0]
+    place = r.get("place")
+    if place not in JRA:
+        return "対象外:" + ("地方" if place in LOCAL else "海外")
+    if r.get("surface") == "障":
+        return "対象外:障害"
+    w = r.get("weight_carried")
+    return f"{w}" if w is not None else "取得失敗"
+
+
 def grade_of(name_html, place):
     name = _text(name_html)
     if re.search(r"Icon_GradeType1\b", name_html) or "GI" in name and "GII" not in name and "GIII" not in name:
@@ -589,7 +605,7 @@ def render_md(today, horses, slug, agari_mode):
                 chg = "★区分が変わる → 工程4・工程5は除外後を使う" if ex["changed"] else "区分は変わらない"
                 L.append(f"　　除外後（{'・'.join(ex['kinds'])}を除く）=r_med {ex['r_med']}・{ex['style']}（残り{ex['n']}走）／ {chg}（R44）")
         L.append(f"　　5走距離帯={fmt_runs_tag(h)}")
-        L.append(f"　　父={h['sire'] or '取得失敗'} ／ 母父={h['bms'] or '取得失敗'} ／ 斤量={h['weight_carried'] if h['weight_carried'] is not None else '取得失敗'} ／ 騎手={h['jockey']}（{h['jockey_change']}）")
+        L.append(f"　　父={h['sire'] or '取得失敗'} ／ 母父={h['bms'] or '取得失敗'} ／ 斤量={h['weight_carried'] if h['weight_carried'] is not None else '取得失敗'} ／ 前走斤量={prev_weight_tag(h)} ／ 騎手={h['jockey']}（{h['jockey_change']}）")
         a = h["going_agg"]
         L.append(f"　　馬場別=良[{'-'.join(map(str, a['良']))}]・稍重[{'-'.join(map(str, a['稍重']))}]・重不[{'-'.join(map(str, a['重不']))}] ／ 当該距離帯経験={'あり' if h['dist_exp'] else 'なし'}")
         ad = f"{h['agari_diff_med']:.2f}秒（n={h['agari_n']}）" if h["agari_diff_med"] is not None else "取得失敗"

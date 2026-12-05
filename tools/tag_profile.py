@@ -10,6 +10,10 @@ tag_profile.py — predictions.csv の base_breakdown にプロファイル事�
 前走馬場差＝前走（5走距離帯= の先頭）の馬場と着順を、races.notes の `想定馬場=` の主シナリオ（先頭の馬場）と並べた記録専用タグ
 （仮説38・第4回較正レビュー 2026-12-02）。`前走馬場差=稍重→良:2着` ／ 同じ馬場なら `前走馬場差=同:良:2着` ／
 取れなければ `前走馬場差=取得失敗`。validate の事実照合（FACT_KEYS）には入れない。ベース点・印の判断には使わない。
+斤量差・前走斤量差・斤量項＝R54（暫定・2026-12-05 #設計・ユーザー指示）。プロファイルの `斤量=` `前走斤量=` から機械で決める：
+  `斤量差=+1.0:中央値57.0:最重量` ／ `前走斤量差=+1.0:57.0→58.0`（`対象外:海外` 等・`取得失敗`）／ `斤量項=-2.0`
+  斤量項＝前走比（+2kg以上で−2・−2kg以下で+2）＋レース内最重量（最も重く、かつ中央値より重い馬で−2）を −2〜+2 に収めた値。
+  validate.py が additive_breakdown の `斤量±X` と照合する（R54_FROM 以降）。値の正本は『競馬予想_評価ルール.md』第6-2項。
 
 入力は `references/脚質認定_<日付>_<レース名>.md`（コミット済みの正本）だけで、`cache/` を読まない
 （クラウドには cache/ が引き継がれず、validate の事実照合が動かなくなるため）。
@@ -36,7 +40,10 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FACT_KEYS = ("機械脚質", "距離帯経験", "実距離経験")
 FAILED = "取得失敗"
 # 付け直しのときに既存タグを外す（` / キー=値` の単位。`当該距離帯経験=` は ` / ` の直後に来ないので巻き込まない）
-TAG_RE = re.compile(r"\s*/\s*(?:%s)=[^/\s]*" % "|".join(FACT_KEYS + ("前走馬場差",)))
+WEIGHT_KEYS = ("斤量差", "前走斤量差", "斤量項")
+TAG_RE = re.compile(r"\s*/\s*(?:%s)=[^/\s]*" % "|".join(FACT_KEYS + ("前走馬場差",) + WEIGHT_KEYS))
+WEIGHT_RE = re.compile(r"(?<!前走)斤量=([0-9]+(?:\.[0-9]+)?)")
+PREV_WEIGHT_RE = re.compile(r"前走斤量=(\S+)")
 GOINGS = ("不良", "稍重", "重", "良")
 ASSUMED_RE = re.compile(r"想定馬場=(不良|稍重|重|良)")
 
@@ -72,7 +79,8 @@ def parse_profile(path):
         h = HEAD_RE.match(ln)
         if h:
             cur = {"name": h.group(2).strip(), "r_med": _num(h.group(3)), "iqr": _num(h.group(4)),
-                   "style": None, "dists": None, "dist_exp": None, "last_run": None}
+                   "style": None, "dists": None, "dist_exp": None, "last_run": None,
+                   "weight": None, "prev_weight": None}
             prof["horses"][h.group(1)] = cur
             continue
         if cur is None:
@@ -96,7 +104,48 @@ def parse_profile(path):
             d = DIST_EXP_RE.search(ln)
             if d:
                 cur["dist_exp"] = d.group(1)
+        if cur["weight"] is None and "父=" in ln:
+            w = WEIGHT_RE.search(ln)
+            if w:
+                cur["weight"] = float(w.group(1))
+            pw = PREV_WEIGHT_RE.search(ln)
+            cur["prev_weight"] = pw.group(1) if pw else None
+    ws = sorted(h["weight"] for h in prof["horses"].values() if h["weight"] is not None)
+    if ws:
+        n = len(ws)
+        prof["weight_median"] = ws[n // 2] if n % 2 else (ws[n // 2 - 1] + ws[n // 2]) / 2
+        prof["weight_max"] = ws[-1]
     return prof
+
+
+def _sg(x):
+    return f"{x:+.1f}"
+
+
+def weight_facts(h, prof):
+    """R54（暫定）の事実タグと斤量項。md に無い値は 取得失敗（推測で埋めない）。"""
+    if h is None or h.get("weight") is None or prof.get("weight_median") is None:
+        return {"斤量差": FAILED, "前走斤量差": FAILED, "斤量項": "+0.0"}
+    w, med, mx = h["weight"], prof["weight_median"], prof["weight_max"]
+    top = (w == mx and mx > med)
+    out = {"斤量差": f"{_sg(w - med)}:中央値{med:.1f}:{'最重量' if top else '-'}"}
+    pv = h.get("prev_weight")
+    diff = None
+    if pv is None:
+        out["前走斤量差"] = FAILED   # 2026-12-05 より前に作った md には 前走斤量= が無い
+    elif pv.startswith("対象外") or pv == "なし":
+        out["前走斤量差"] = pv if pv != "なし" else "対象外:初出走"
+    else:
+        try:
+            p = float(pv)
+            diff = w - p
+            out["前走斤量差"] = f"{_sg(diff)}:{p:.1f}→{w:.1f}"
+        except ValueError:
+            out["前走斤量差"] = FAILED
+    term = (-2.0 if diff is not None and diff >= 2 else 2.0 if diff is not None and diff <= -2 else 0.0)
+    term += -2.0 if top else 0.0
+    out["斤量項"] = _sg(max(-2.0, min(2.0, term)))
+    return out
 
 
 def facts_for(h, distance):
@@ -188,13 +237,15 @@ def main():
         if h is not None and norm(h["name"]) != norm(rec["horse_name"]):
             h = None
         gd = going_diff(h, assumed)
+        wf = weight_facts(h, prof)
+        ws = " / ".join(f"{k}={wf[k]}" for k in WEIGHT_KEYS)
         rec["base_breakdown"] = (TAG_RE.sub("", rec["base_breakdown"]) + " / " + facts_str(f)
-                                 + f" / 前走馬場差={gd}")
+                                 + f" / 前走馬場差={gd} / {ws}")
         buf = io.StringIO()
         csv.writer(buf, lineterminator="").writerow([rec[k] for k in header])
         out.append(buf.getvalue())
         n += 1
-        print(f"#{rec['horse_no']:>2} {rec['horse_name']}: {facts_str(f)} / 前走馬場差={gd}" + (f"（{why}）" if why else ""))
+        print(f"#{rec['horse_no']:>2} {rec['horse_name']}: {facts_str(f)} / 前走馬場差={gd} / {ws}" + (f"（{why}）" if why else ""))
     if n == 0:
         sys.exit(f"[ERROR] predictions.csv に {a.slug} の行が無い")
     if a.dry_run:
