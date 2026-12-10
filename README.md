@@ -45,9 +45,9 @@ keiba/
 ├── tools/                     ← 実行系ツール
 │   ├── polite_fetch.py        … 負荷をかけない取得クライアント（ローカル/Claude Code専用）
 │   ├── claude_run.sh          … 集計ランナー（GitHub最新main取得→validate＋analyze＋backtest実行）
-│   ├── build_profile.py       … 出走馬プロファイルの一括生成（netkeiba 5走表示→脚質機械認定＋末脚指数＋5走時計。当日オッズ・人気は載せない）
+│   ├── build_profile.py       … 出走馬プロファイルの一括生成（netkeiba 5走表示→脚質機械認定＋末脚指数＋5走時計。休養セルで5走に届かない馬は馬柱から補完。当日オッズ・人気は載せない）
 │   ├── tag_odds1x.py          … predictions.csv に過去走の単勝1倍台タグを付与（振り返りV6・仮説32・記録専用）
-│   ├── tag_profile.py         … predictions.csv にプロファイル事実タグ（機械脚質・距離帯経験・実距離経験）を付与（工程12・判断タグ照合の入力）
+│   ├── tag_profile.py         … predictions.csv にプロファイル事実タグ（機械脚質・距離帯経験・実距離経験・斤量差・前走斤量差・斤量項＝R54）を付与（工程12・判断タグ照合の入力）
 │   ├── jra_result.py          … JRA公式の結果取得（振り返りV0の一次ソース）
 │   ├── course_audit.py        … コース補正表の各節が出典・脚質の実測つきかを判定（`#準備` のギャップ表・`#予想` 工程0。「要改訂」はギャップ扱い）
 │   ├── plan_check.py          … 収録計画 plan/<週>.json の検査（依存・循環・同一ファイルの順序・番号予約）と `#収集` の実行順

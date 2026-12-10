@@ -109,6 +109,10 @@ REASON_FACTS = (
 #   K3 照合      (a)〜(e)。書式は log/README.md「判断タグ」節が正本
 # 遡及はしない：施行日より前のレースに判断タグを後付けするのは当時の判断の再構成＝捏造になる。
 COMPLIANCE_FROM = "2026-10-03"
+# R54（暫定・2026-12-05 #設計・ユーザー指示）：斤量項。tools/tag_profile.py が md の `斤量=` `前走斤量=` から
+# `斤量項=` を機械で決め、additive_breakdown の `斤量±X` と一致するかをここで照合する（値の正本は評価ルール第6-2項）。
+# 施行日がこの日以降のレースから。設計当日の鳴尾記念2026（12/5）は予想確定後の設計なので対象外（#更新で入れるかは任意）
+R54_FROM = "2026-12-06"
 # §11-5 要判断1：WARN は 169 件に埋もれて確定を止められないので ERROR で始める。"WARN" にすれば全項目が WARN へ落ちる
 COMPLIANCE_LEVEL = "ERROR"
 # 係数層（coef_breakdown の 適性 項）を使った馬に `適性行=` を必須にするか。
@@ -588,6 +592,28 @@ def check_compliance(rid, race_row, prows, rbets, rfires, expected=None):
                 viol(f"{head}・全券種の紐にも無いのに followed=1。減点根拠= の有効要素は {len(valid)}/2"
                      "（(d) 有効なのは 実測 と 自己実績n≧3。未経験は不利でなく未知＝R38・R40。"
                      "紐に残すか followed=0 に直す）")
+
+
+def check_weight_term(rid, prows, prof, tp):
+    """R54：additive_breakdown の `斤量±X` がプロファイル由来の `斤量項=` と一致するか（印 v4 の paper 行は対象外）。"""
+    for p in prows:
+        if (p.get("coef_breakdown") or "").startswith("v4"):
+            continue
+        no = (p.get("horse_no") or "").strip()
+        h = prof["horses"].get(no)
+        if h is not None and re.sub(r"\s+", "", h["name"]) != re.sub(r"\s+", "", p.get("horse_name") or ""):
+            h = None
+        exp = float(tp.weight_facts(h, prof)["斤量項"])
+        tagname = f"predictions.csv [{rid} #{no}]"
+        items = parse_breakdown(p.get("additive_breakdown"), ADD_ITEM) or []
+        vals = [v for k, v in items if k.strip() == "斤量"]
+        if not vals:
+            err(f"{tagname}: additive_breakdown に 斤量 項がない（R54・`python3 tools/tag_profile.py` の 斤量項={exp:+.1f} を `斤量{exp:+.1f}` で入れる）")
+        elif abs(vals[0] - exp) > 0.01:
+            err(f"{tagname}: additive_breakdown の 斤量{vals[0]:+.1f} ≠ プロファイル由来の 斤量項={exp:+.1f}（R54・評価ルール第6-2項）")
+        m = re.search(r"斤量項=([+-]?[0-9.]+)", p.get("base_breakdown") or "")
+        if m and abs(float(m.group(1)) - exp) > 0.01:
+            err(f"{tagname}: base_breakdown の 斤量項={m.group(1)} がプロファイルと違う（tag_profile.py で付け直す）")
 
 
 def check_keshi(rid, race_row, prows):
@@ -1238,6 +1264,8 @@ def main():
             warn(f"predictions.csv [{rid}]: プロファイル md を読めないので事実タグを突合できない"
                  f"（references/脚質認定_{r.get('date')}_{r.get('race_name')}.md）")
         check_compliance(rid, r, prows, bets_by_race.get(rid, []), fires_by_race.get(rid, []), expected)
+        if (r.get("date") or "") >= R54_FROM and expected is not None and hasattr(tp, "weight_facts"):
+            check_weight_term(rid, prows, prof, tp)
 
     # ---- ユーザー指示= の記録不備（ゲート判定に掛からなかったレース） ----
     for rid, r in race_by_id.items():

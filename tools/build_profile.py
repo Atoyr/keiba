@@ -3,7 +3,8 @@
 build_profile.py — 出走馬プロファイルの一括生成（Phase A-1）
 
 netkeiba の「出馬表・5走表示」1ページから全頭の近5走（通過順・上がり・距離・馬場・着順・格・
-斤量・騎手・馬体重）と父・母父・今回の騎手・斤量を取り、『脚質認定ルール.md』§2〜§5 と
+斤量・騎手・馬体重）と父・母父・今回の騎手・斤量を取り（休養セルで5走に届かない馬は
+db.netkeiba.com の馬柱から5走表示より前の走を補う・2026-12-06〜）、『脚質認定ルール.md』§2〜§5 と
 末脚指数（ロードマップ v2 §5-2）を機械計算して、
 
   references/脚質認定_<日付>_<レース名>.md   … §6 書式（全頭）＋レース単位サマリー
@@ -99,6 +100,22 @@ def parse_header(html):
     h["field_size"] = int(m.group(1)) if m else None
     h["handicap"] = "ハンデ" in h["conditions"]
     return h
+
+
+def prev_weight_tag(h):
+    """前走の負担重量（R54・2026-12-05）。前走＝5走表示の先頭（取消・除外の走も含む直近の1走）。
+    海外・地方・障害の走は斤量の尺度が違うため `対象外:<種別>`。初出走は `なし`。取れなければ `取得失敗`。"""
+    runs = h.get("runs") or []
+    if not runs:
+        return "なし"
+    r = runs[0]
+    place = r.get("place")
+    if place not in JRA:
+        return "対象外:" + ("地方" if place in LOCAL else "海外")
+    if r.get("surface") == "障":
+        return "対象外:障害"
+    w = r.get("weight_carried")
+    return f"{w}" if w is not None else "取得失敗"
 
 
 def grade_of(name_html, place):
@@ -225,6 +242,96 @@ def parse_rows(html):
         h["rest_cells"] = len(re.findall(r'<td class="Rest', row))  # 休養セルは5走表示の1枠を占める
         horses.append(h)
     return horses
+
+
+def parse_horse_results(html):
+    """db.netkeiba.com/horse/result/<id>/ の競走戦績表 → parse_past と同じ形の dict の列（新しい順）。
+
+    休養セルで5走表示から押し出された走を補うためだけに使う（2026-12-06・鳴尾記念2026の振り返り）。
+    列は見出し（th）の名前で引く（有料列の有無で位置が変わるため）。オッズ列は読まない（ブラインド評価）。
+    """
+    m = re.search(r'<table[^>]*db_h_race_results.*?</table>', html, re.S)
+    if not m:
+        return []
+    t = m.group(0)
+    heads = [re.sub(r"\s+", "", _text(x)) for x in re.findall(r'<th.*?</th>', t, re.S)]  # 見出しは <br> で割れる
+    col = {name: i for i, name in enumerate(heads)}
+    need = ["日付", "開催", "レース名", "頭数", "着順", "距離", "馬場"]
+    if any(k not in col for k in need):
+        return []
+    out = []
+    for tr in re.findall(r'<tr.*?</tr>', t, re.S):
+        raw = re.findall(r'<td.*?</td>', tr, re.S)
+        if len(raw) < len(heads):
+            continue
+        td = [_text(x) for x in raw]
+        g = lambda k: td[col[k]] if k in col else ""  # noqa: E731
+        p = {"supplement": True}
+        m = re.match(r"(\d{4})/(\d{2})/(\d{2})", g("日付"))
+        p["date"] = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+        p["place"] = re.sub(r"^\d+|\d+$", "", g("開催")) or "不明"
+        p["finish"] = g("着順")
+        m = re.search(r'db\.netkeiba\.com/race/(\d{12})/', raw[col["レース名"]])
+        p["race_id"] = m.group(1) if m else None
+        name = g("レース名")
+        p["grade"], nm = grade_of(name, p["place"])
+        p["race_name"] = re.sub(r"\((G[I]+|L|OP)\)\s*$", "", nm).strip()
+        m = re.search(r"(芝|ダ|障)\s*(\d{3,4})", g("距離"))
+        p["surface"] = m.group(1) if m else "不明"
+        p["distance"] = int(m.group(2)) if m else None
+        gv = g("馬場")
+        p["going"] = {"稍": "稍重", "不": "不良"}.get(gv, gv) if gv in ("良", "稍", "稍重", "重", "不", "不良") else "不明"
+        p["time"] = g("タイム") or None
+        p["field"] = int(g("頭数")) if g("頭数").isdigit() else None
+        p["no"] = int(g("馬番")) if g("馬番").isdigit() else None
+        p["pop"] = int(g("人気")) if g("人気").isdigit() else None
+        p["jockey"] = g("騎手") or None
+        try:
+            p["weight_carried"] = float(g("斤量"))
+        except ValueError:
+            p["weight_carried"] = None
+        ps = g("通過")
+        p["passing"] = ps if re.fullmatch(r"\d+(-\d+)*", ps or "") else None
+        try:
+            p["agari"] = float(g("上り"))
+        except ValueError:
+            p["agari"] = None
+        m = re.search(r"(\d{3})\(([+\-]?\d+)\)", g("馬体重"))
+        p["body_weight"] = int(m.group(1)) if m else None
+        p["body_diff"] = int(m.group(2)) if m else None
+        mg = g("着差")
+        p["margin_ref"] = f"{g('勝ち馬(2着馬)')}({mg})" if re.fullmatch(r"-?[\d.]+", mg or "") else ""
+        out.append(p)
+    return out
+
+
+def supplement_runs(h, force=False):
+    """休養セルで5走に届かない馬だけ、馬柱の全成績から5走表示より前の走を補って5走にする。
+
+    『脚質認定ルール.md』§4「休養明けは休養前の走を含めたうえで注記する」の実装。
+    補うのは5走表示の最も古い走より前の日付の走だけ（未来走・当該レースの混入を防ぐ）。
+    取得に失敗したら補わず、注記の「取得N走」をそのまま残す（推測で埋めない）。
+    """
+    h["supplemented"] = 0
+    if len(h["runs"]) >= 5 or not h.get("rest_cells") or not h.get("horse_id") or not h["runs"]:
+        return
+    oldest = min((r["date"] for r in h["runs"] if r.get("date")), default=None)
+    if not oldest:
+        return
+    try:
+        page = fetch_html(f"https://db.netkeiba.com/horse/result/{h['horse_id']}/", TTL_SHUTUBA, force)
+    except Exception as e:  # 取得失敗はそのまま記録
+        print(f"[取得失敗] horse {h['horse_id']} の戦績: {e}", file=sys.stderr)
+        h["supplement_error"] = True
+        return
+    have = {r.get("race_id") for r in h["runs"] if r.get("race_id")}
+    for p in parse_horse_results(page):
+        if len(h["runs"]) >= 5:
+            break
+        if not p.get("date") or p["date"] >= oldest or (p.get("race_id") and p["race_id"] in have):
+            continue
+        h["runs"].append(p)
+        h["supplemented"] += 1
 
 
 def parse_race_agari(html):
@@ -445,9 +552,12 @@ def classify(h, today):
                 notes.append(f"休養{gap}日")
     except ValueError:
         pass
+    if h.get("supplemented"):
+        notes.append(f"休養セル{h['rest_cells']}枠のため馬柱から{h['supplemented']}走を補完")
     if len(h["runs"]) < 5:
         notes.append(f"取得{len(h['runs'])}走（それ以前は未取得"
-                     + (f"・netkeiba休養セル{h['rest_cells']}枠" if h.get("rest_cells") else "") + "）")
+                     + (f"・netkeiba休養セル{h['rest_cells']}枠" if h.get("rest_cells") else "")
+                     + ("・馬柱の取得失敗" if h.get("supplement_error") else "") + "）")
     h["notes"] = notes
     # 馬場別・距離帯経験
     agg = {"良": [0, 0, 0, 0], "稍重": [0, 0, 0, 0], "重不": [0, 0, 0, 0]}
@@ -548,6 +658,10 @@ def render_md(today, horses, slug, agari_mode):
     if short:
         L.append("- 近5走の取得が5走未満（未取得の走は推測で埋めない）：" + "、".join(
             f"#{h['no'] or h['row']} {h['name']}（{len(h['runs'])}走{'・休養セル' + str(h['rest_cells']) if h.get('rest_cells') else ''}）" for h in short))
+    supp = [h for h in horses if h.get("supplemented")]
+    if supp:
+        L.append("- 休養セルで5走表示から押し出された走を馬柱（db.netkeiba.com の全成績）から補完：" + "、".join(
+            f"#{h['no'] or h['row']} {h['name']}（{h['supplemented']}走）" for h in supp))
     L.append(f"- `脚質不一致={len(mism)}/{len(known)}`（主観＝netkeiba 表示。未確定・自在・未設定は分母に含めない）"
              + ("：" + "、".join(f"#{h['no'] or h['row']} 機械{h['style']}/主観{h['subj_style']}" for h in mism) if mism else ""))
     L.append(f"- 逃げ認定 {len(nige)} 頭"
@@ -589,7 +703,7 @@ def render_md(today, horses, slug, agari_mode):
                 chg = "★区分が変わる → 工程4・工程5は除外後を使う" if ex["changed"] else "区分は変わらない"
                 L.append(f"　　除外後（{'・'.join(ex['kinds'])}を除く）=r_med {ex['r_med']}・{ex['style']}（残り{ex['n']}走）／ {chg}（R44）")
         L.append(f"　　5走距離帯={fmt_runs_tag(h)}")
-        L.append(f"　　父={h['sire'] or '取得失敗'} ／ 母父={h['bms'] or '取得失敗'} ／ 斤量={h['weight_carried'] if h['weight_carried'] is not None else '取得失敗'} ／ 騎手={h['jockey']}（{h['jockey_change']}）")
+        L.append(f"　　父={h['sire'] or '取得失敗'} ／ 母父={h['bms'] or '取得失敗'} ／ 斤量={h['weight_carried'] if h['weight_carried'] is not None else '取得失敗'} ／ 前走斤量={prev_weight_tag(h)} ／ 騎手={h['jockey']}（{h['jockey_change']}）")
         a = h["going_agg"]
         L.append(f"　　馬場別=良[{'-'.join(map(str, a['良']))}]・稍重[{'-'.join(map(str, a['稍重']))}]・重不[{'-'.join(map(str, a['重不']))}] ／ 当該距離帯経験={'あり' if h['dist_exp'] else 'なし'}")
         ad = f"{h['agari_diff_med']:.2f}秒（n={h['agari_n']}）" if h["agari_diff_med"] is not None else "取得失敗"
@@ -647,6 +761,9 @@ def main():
         sys.exit(2)
     if today.get("field_size") is None:
         today["field_size"] = len(horses)
+    # 休養セルで5走表示から押し出された走を馬柱から補う（2026-12-06〜）
+    for h in horses:
+        supplement_runs(h, a.force)
 
     # 近5走のレースページ → 最速上がり・上がり順位
     if not a.no_agari:
