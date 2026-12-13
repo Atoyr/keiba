@@ -1036,6 +1036,7 @@ def main():
     #   band=中 / 荒れ度=5 / 券種=三連複+ワイド / 堅実穴=50:50 / 予算=2500 / 計画総額=2400
     # 乖離を許容する場合は notes に 乖離理由=... を書く（無断の乖離は ERROR）
     week_cost = defaultdict(list)  # 月曜日 → [(race_id, 実購入)]（システム v3 の週予算）
+    week_recorded = set()  # その週のいずれかのレースに 逸脱=…予算ガード の事実記録がある月曜日
     for rid, r in race_by_id.items():
         notes = r.get("notes") or ""
         rbets = bets_by_race.get(rid, [])
@@ -1067,6 +1068,8 @@ def main():
         actual_total = sum(to_f(b.get("cost")) or 0 for b in rbets)
         if is_v3:
             week_cost[_week_monday(r.get("date"))].append((rid, actual_total))
+            if re.search(r"逸脱=[^/／]*予算ガード", notes):
+                week_recorded.add(_week_monday(r.get("date")))
 
         # (2) 券種構成：宣言と実購入の集合差（券種の無断欠落＝過去2レースの失敗パターン）
         kenshu = tag(notes, "券種")
@@ -1145,8 +1148,13 @@ def main():
     for monday, items in sorted(week_cost.items()):
         total = sum(c for _, c in items)
         if total > WEEK_BUDGET_CAP_V3 + 0.01:
-            err(f"races.csv [{monday}週]: 実購入の合計 {total:.0f}円 が週上限 {WEEK_BUDGET_CAP_V3}円 を超過"
-                f"（予算ガード・{' / '.join(f'{rid} {c:.0f}円' for rid, c in items)}）")
+            # ユーザー指示による超過は、週内のいずれかのレースの 逸脱= に「予算ガード」の事実記録があれば WARN
+            #（旧1レース上限と同じ扱い・2026-12-13 #設計。記録の無い超過は ERROR のまま）
+            recorded = monday in week_recorded
+            (warn if recorded else err)(
+                f"races.csv [{monday}週]: 実購入の合計 {total:.0f}円 が週上限 {WEEK_BUDGET_CAP_V3}円 を超過"
+                f"（予算ガード・{' / '.join(f'{rid} {c:.0f}円' for rid, c in items)}"
+                f"{'・逸脱= に記録あり' if recorded else ''}）")
 
     # ---- rules_master ----
     rule_ids = set()
